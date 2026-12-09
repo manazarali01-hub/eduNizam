@@ -455,7 +455,7 @@ try{
             const linear=value=>{const channel=value/255;return channel<=.04045?channel/12.92:Math.pow((channel+.055)/1.055,2.4)};
             const luminance=value=>{const c=rgb(value);return c.length===3?linear(c[0])*.2126+linear(c[1])*.7152+linear(c[2])*.0722:NaN};
             const panel=rgb(h.copyBackground),hero=rgb(h.heroBackground),foreground=luminance(h.copyColor);
-            const alpha=Number((h.copyBackground.match(/rgba\\([^)]*,\\s*([0-9.]+)\\)/)||[])[1]||1);
+            const alpha=Number((h.copyBackground.match(/rgba\([^)]*,\s*([0-9.]+)\)/)||[])[1]||1);
             const effectiveBackground=panel.length===3&&hero.length===3
               ?'rgb('+panel.map((channel,index)=>Math.round(channel*alpha+hero[index]*(1-alpha))).join(', ')+')':'';
             const backgroundLuminance=effectiveBackground?luminance(effectiveBackground):NaN;
