@@ -188,7 +188,7 @@ async function inspectPage(page,url,width,navigate=true){
         const hb=heading.getBoundingClientRect(),pb=paragraph.getBoundingClientRect(),er=hero.getBoundingClientRect();
         const pAlpha=Number((ps.backgroundColor.match(/rgba\([^)]*,\s*([0-9.]+)\)/)||[])[1]||0);
         return {fontSize:parseFloat(hs.fontSize),lineHeight:parseFloat(hs.lineHeight),copyColor:ps.color,
-          copyBackground:ps.backgroundColor,pAlpha,copyOpacity:ps.opacity,
+          copyBackground:ps.backgroundColor,heroBackground:bs.backgroundColor,pAlpha,copyOpacity:ps.opacity,
           photo:bs.backgroundImage,headingRight:hb.right,copyRight:pb.right,
           heroRight:er.right,height:er.height};
       })(),
@@ -451,8 +451,17 @@ try{
           else{
             if(h.fontSize>39)pushFailure(scope,'Public guide heading oversized on phone',JSON.stringify(h));
             if(h.pAlpha<.77)pushFailure(scope,'Public guide description has no opaque-enough glass reading plate',JSON.stringify(h));
-            const rgb=(h.copyColor.match(/[0-9.]+/g)||[]).slice(0,3).map(Number);
-            if(rgb.length!==3||rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>125)pushFailure(scope,'Public guide description contrast too pale',JSON.stringify(h));
+            const rgb=value=>(value.match(/[0-9.]+/g)||[]).slice(0,3).map(Number);
+            const linear=value=>{const channel=value/255;return channel<=.04045?channel/12.92:Math.pow((channel+.055)/1.055,2.4)};
+            const luminance=value=>{const c=rgb(value);return c.length===3?linear(c[0])*.2126+linear(c[1])*.7152+linear(c[2])*.0722:NaN};
+            const panel=rgb(h.copyBackground),hero=rgb(h.heroBackground),foreground=luminance(h.copyColor);
+            const alpha=Number((h.copyBackground.match(/rgba\\([^)]*,\\s*([0-9.]+)\\)/)||[])[1]||1);
+            const effectiveBackground=panel.length===3&&hero.length===3
+              ?'rgb('+panel.map((channel,index)=>Math.round(channel*alpha+hero[index]*(1-alpha))).join(', ')+')':'';
+            const backgroundLuminance=effectiveBackground?luminance(effectiveBackground):NaN;
+            const contrast=Number.isFinite(foreground)&&Number.isFinite(backgroundLuminance)
+              ?(Math.max(foreground,backgroundLuminance)+.05)/(Math.min(foreground,backgroundLuminance)+.05):0;
+            if(contrast<4.5)pushFailure(scope,'Public guide description text/background contrast is below WCAG AA 4.5:1',JSON.stringify({...h,effectiveBackground,contrast:Number(contrast.toFixed(2))}));
             if(h.copyOpacity!=='1')pushFailure(scope,'Public guide description is faded',JSON.stringify(h));
             if(!h.photo.includes('url('))pushFailure(scope,'Public guide photo disappeared behind glass',JSON.stringify(h));
             if(h.headingRight>width+2||h.copyRight>width+2)pushFailure(scope,'Public guide hero text escapes viewport',JSON.stringify(h));
