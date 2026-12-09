@@ -443,19 +443,30 @@ function renderAttendance(){
 $('refreshAttendanceAuditBtn')?.addEventListener('click',()=>renderAttendanceAudit());
 $('saveAttendanceBtn').onclick=async()=>{
  if(!canManageAttendance())return alert('Only Teacher or Head of Institute can save attendance.');
- const list=scopedStudents(),day={};
- for(const s of list){const x=document.querySelector('input[name="att_'+s.id+'"]:checked');if(!x)return alert('Mark Present or Absent for every visible student before saving.');day[s.id]=x.value;}
+ // Read the exact rows currently rendered in the authorized attendance view.
+ // This avoids losing a newly-added student if the in-memory student list is
+ // refreshed between rendering the rows and the user's Save action.
+ const dayKey=todayKey(),day={};
+ const rows=[...document.querySelectorAll('#attendanceList .attendance-row')];
+ if(!rows.length)return alert('No visible students are available for attendance.');
+ for(const row of rows){
+   const inputs=[...row.querySelectorAll('input[type="radio"][name^="att_"]')];
+   const selected=inputs.find(input=>input.checked);
+   const id=(inputs[0]?.name||'').slice(4);
+   if(!id||!selected)return alert('Mark Present, Absent, Leave or Late for every visible student before saving.');
+   day[id]=selected.value;
+ }
  const btn=$('saveAttendanceBtn');if(btn)btn.disabled=true;
- state.attendance[todayKey()]=Object.assign({},state.attendance[todayKey()]||{},day);persist();logActivity('Attendance saved for '+todayKey());renderStats();
+ state.attendance[dayKey]=Object.assign({},state.attendance[dayKey]||{},day);persist();logActivity('Attendance saved for '+dayKey);renderStats();
  try{
-   if(window.EDUNIZAM_CORE_CLOUD?.ready?.())await window.EDUNIZAM_CORE_CLOUD.saveAttendanceDay(todayKey(),day);
+   if(window.EDUNIZAM_CORE_CLOUD?.ready?.())await window.EDUNIZAM_CORE_CLOUD.saveAttendanceDay(dayKey,day);
    await renderAttendanceAudit();
  }catch(e){
    recordDiagnostic('Attendance Cloud Sync',e.message||e,'Attendance');
    alert('Attendance device par save ho gayi, lekin cloud sync fail hui. Admin ko remote absence report cloud reconnect hone ke baad milegi.');
  }
- try{await window.EDUNIZAM_WORKFLOW_ALERTS?.attendanceSaved?.(day,todayKey())}catch(e){console.warn('Attendance alerts:',e.message||e)}
- window.dispatchEvent(new CustomEvent('edunizam:attendance-updated',{detail:{kind:'student',date:todayKey()}}));
+ try{await window.EDUNIZAM_WORKFLOW_ALERTS?.attendanceSaved?.(day,dayKey)}catch(e){console.warn('Attendance alerts:',e.message||e)}
+ window.dispatchEvent(new CustomEvent('edunizam:attendance-updated',{detail:{kind:'student',date:dayKey}}));
  if(btn)btn.disabled=false;
 };
 function fillStudentSelects(){
