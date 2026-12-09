@@ -188,7 +188,7 @@ async function inspectPage(page,url,width,navigate=true){
         const hb=heading.getBoundingClientRect(),pb=paragraph.getBoundingClientRect(),er=hero.getBoundingClientRect();
         const pAlpha=Number((ps.backgroundColor.match(/rgba\([^)]*,\s*([0-9.]+)\)/)||[])[1]||0);
         return {fontSize:parseFloat(hs.fontSize),lineHeight:parseFloat(hs.lineHeight),copyColor:ps.color,
-          copyBackground:ps.backgroundColor,pAlpha,copyOpacity:ps.opacity,
+          copyBackground:ps.backgroundColor,heroBackground:bs.backgroundColor,pAlpha,copyOpacity:ps.opacity,
           photo:bs.backgroundImage,headingRight:hb.right,copyRight:pb.right,
           heroRight:er.right,height:er.height};
       })(),
@@ -203,7 +203,7 @@ async function inspectPage(page,url,width,navigate=true){
         return {
           clientWidth:el.clientWidth,scrollWidth:el.scrollWidth,overflowX:cs.overflowX,
           scrollbarWidth:cs.scrollbarWidth,scrollbarDisplay:bar.display,scrollbarHeight:parseFloat(bar.height)||0,
-          linkCount:el.querySelectorAll('a').length,canScroll:el.scrollWidth>el.clientWidth+4,reachable
+          linkCount:el.querySelectorAll('a').length,linkColors:[...el.querySelectorAll('a')].map(a=>{const s=getComputedStyle(a);return {color:s.color,background:s.backgroundColor}}),canScroll:el.scrollWidth>el.clientWidth+4,reachable
         };
       })(),
       home:{
@@ -445,14 +445,39 @@ try{
               pushFailure(scope,'Public mobile navigation has no visible scroll cue',JSON.stringify(nav));
           }
         }
+        if(route==='/pakistan-entry-tests-scholarships.html'&&width<=430){
+          const nav=result.publicNav;
+          if(!nav||nav.linkColors.length<4)pushFailure(scope,'Public guide mobile navigation links are missing');
+          else{
+            const luminance=color=>{
+              const c=(color.match(/[0-9.]+/g)||[]).slice(0,3).map(Number);
+              if(c.length!==3)return NaN;
+              const linear=v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)};
+              return linear(c[0])*.2126+linear(c[1])*.7152+linear(c[2])*.0722;
+            };
+            for(const [index,link] of nav.linkColors.slice(0,3).entries()){
+              const contrast=(Math.max(luminance(link.color),luminance(link.background))+.05)/(Math.min(luminance(link.color),luminance(link.background))+.05);
+              if(!Number.isFinite(contrast)||contrast<4.5)pushFailure(scope,'Public guide mobile navigation link contrast below WCAG AA',JSON.stringify({index,link,contrast:Number(contrast.toFixed(2))}));
+            }
+          }
+        }
         if(result.publicGuideHero&&width<=430){
           const h=result.publicGuideHero;
           if(h.missing)pushFailure(scope,'Public guide hero heading or description missing');
           else{
             if(h.fontSize>39)pushFailure(scope,'Public guide heading oversized on phone',JSON.stringify(h));
             if(h.pAlpha<.77)pushFailure(scope,'Public guide description has no opaque-enough glass reading plate',JSON.stringify(h));
-            const rgb=(h.copyColor.match(/[0-9.]+/g)||[]).slice(0,3).map(Number);
-            if(rgb.length!==3||rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>125)pushFailure(scope,'Public guide description contrast too pale',JSON.stringify(h));
+            const rgb=value=>(value.match(/[0-9.]+/g)||[]).slice(0,3).map(Number);
+            const linear=value=>{const channel=value/255;return channel<=.04045?channel/12.92:Math.pow((channel+.055)/1.055,2.4)};
+            const luminance=value=>{const c=rgb(value);return c.length===3?linear(c[0])*.2126+linear(c[1])*.7152+linear(c[2])*.0722:NaN};
+            const panel=rgb(h.copyBackground),hero=rgb(h.heroBackground),foreground=luminance(h.copyColor);
+            const alpha=Number((h.copyBackground.match(/rgba\([^)]*,\s*([0-9.]+)\)/)||[])[1]||1);
+            const effectiveBackground=panel.length===3&&hero.length===3
+              ?'rgb('+panel.map((channel,index)=>Math.round(channel*alpha+hero[index]*(1-alpha))).join(', ')+')':'';
+            const backgroundLuminance=effectiveBackground?luminance(effectiveBackground):NaN;
+            const contrast=Number.isFinite(foreground)&&Number.isFinite(backgroundLuminance)
+              ?(Math.max(foreground,backgroundLuminance)+.05)/(Math.min(foreground,backgroundLuminance)+.05):0;
+            if(contrast<4.5)pushFailure(scope,'Public guide description text/background contrast is below WCAG AA 4.5:1',JSON.stringify({...h,effectiveBackground,contrast:Number(contrast.toFixed(2))}));
             if(h.copyOpacity!=='1')pushFailure(scope,'Public guide description is faded',JSON.stringify(h));
             if(!h.photo.includes('url('))pushFailure(scope,'Public guide photo disappeared behind glass',JSON.stringify(h));
             if(h.headingRight>width+2||h.copyRight>width+2)pushFailure(scope,'Public guide hero text escapes viewport',JSON.stringify(h));
